@@ -14,6 +14,8 @@ The demo film starts with six seconds of each, level matched at −22 LUFS. Then
 
 ## Make something
 
+On iPhone, tap **♪ Sound check**. Three notes should play. The app requests media playback on browsers that support it. Check the media volume and output route if you see three hits but hear silence. Tap it again after an interruption.
+
 - Drag inside the wheel and release. Sweep the rim to play a run. Shift softens a single hit. Try zero gravity and 100% bounce for repeating orbits.
 - Play clockwise with the home row from A through backslash. Use 1–4 for materials, X to switch models, R to replay, C to clear and Space to pause.
 - **Record clip** in a supported browser saves up to 30 seconds of portrait video with instrument audio. Tap Stop to download MP4 or WebM. For a clean take, start recording and hit Replay. The canvas leaves out the controls. No microphone, camera or upload.

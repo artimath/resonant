@@ -10,12 +10,13 @@
 <header>
   <h1><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M16 2A14 14 0 1 1 5 7M9 10A9 9 0 1 1 8 20M17 20A4 4 0 1 1 20 16"/></g><circle fill="currentColor" cx="10" cy="3" r="2.3"/></svg>Resonant</h1>
   <a href="https://github.com/artimath/resonant">GitHub ↗</a>
+  <button id="sound" aria-label="Check sound with three notes">♪ Sound check</button>
   <nav>
     <button id="reset" title="Replay (R)">↻ Replay</button>
     <button id="play" title="Play or pause (Space)">Play</button>
     <button id="clear" title="Clear (C)">Clear</button>
-    <button id="wav" disabled>Save WAV</button>
-    <button id="record">● Record clip</button>
+    <button id="wav" disabled>WAV ↓</button>
+    <button id="record">● Record</button>
   </nav>
 </header>
 <main>
@@ -24,7 +25,7 @@
       <canvas id="dial" width="1260" height="1260" aria-label="Twelve-note D minor instrument. Swipe inside to launch, or play the rim with A through backslash."></canvas>
       <button id="start">▶　Play the demo</button>
     </div>
-    <p id="hint" role="status">Drag to throw · Sweep the rim to play · Tap Replay to compare</p>
+    <p id="hint" role="status">Flick a marble or slide around the rim</p>
   </section>
   <aside>
     <h2>Sound model <kbd>X</kbd></h2>

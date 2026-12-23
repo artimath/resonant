@@ -15,8 +15,11 @@ try {
     await page.goto(url.href)
     const wheel = page.locator("#dial")
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-    if (width===390) await page.tap("#start")
-    else await page.click("#start")
+    if (width===390) {
+      await page.tap("#sound")
+      await page.waitForFunction(()=>document.querySelector("#hits").textContent==="Hits 3",null,{timeout:5000})
+      await page.tap("#reset")
+    } else await page.click("#start")
     await page.waitForFunction(()=>Number(document.querySelector("#hits").textContent.split(" ")[1])>=2,null,{timeout:7000})
     await page.click("#clear")
     await page.click("#material button:nth-child(2)")

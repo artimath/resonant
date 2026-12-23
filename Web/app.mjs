@@ -8,6 +8,12 @@ const state={accent:colors[3],trails:Array.from({length:12},()=>[]),view:new Flo
 const peaks=new Float32Array(144)
 let medium=3, fixed=false, playing=false, started=false, boot, node, context, stream
 let frame=0, recorder, film, deadline, stopTimer
+let hintTimer
+function tell(message) {
+  clearTimeout(hintTimer)
+  $("hint").textContent=message
+  hintTimer=setTimeout(()=>{if(recorder?.state!=="recording")$("hint").textContent=hint},5500)
+}
 function draw() {
   frame=0
   ctx.clearRect(0,0,1260,1260)
@@ -60,7 +66,14 @@ function fail(error) {
   console.error(error)
 }
 async function init() {
+  // iOS treats an ambient audio graph differently from intentional media.
+  // Request playback only in response to a gesture, never on page load.
+  if (navigator.audioSession) navigator.audioSession.type="playback"
   context=new AudioContext({sampleRate:48000,latencyHint:"interactive"})
+  context.onstatechange=()=>{
+    if (context.state==="interrupted"||context.state==="suspended")
+      tell("Audio paused. Tap Sound check to resume.")
+  }
   const [module]=await Promise.all([
     WebAssembly.compileStreaming(fetch("./resonant.wasm")),
     context.audioWorklet.addModule("./worklet.mjs"),context.resume()
@@ -69,7 +82,15 @@ async function init() {
     outputChannelCount:[2],processorOptions:{module}})
   node.onprocessorerror=()=>fail(Error("The audio processor stopped. Reload to restart."))
   node.port.onmessage=receive
-  node.connect(context.destination)
+  const ceiling=context.createDynamicsCompressor()
+  ceiling.threshold.value=-7
+  ceiling.knee.value=4
+  ceiling.ratio.value=8
+  ceiling.attack.value=.003
+  ceiling.release.value=.1
+  const gain=context.createGain()
+  gain.gain.value=1.6
+  node.connect(gain).connect(ceiling).connect(context.destination)
   stream=context.createMediaStreamDestination()
   node.connect(stream)
 }
@@ -81,7 +102,7 @@ function send(message={}) {
 }
 function wake() {
   boot ??= init()
-  if(context?.state==="suspended") context.resume().catch(fail)
+  if(context && context.state!=="running") context.resume().catch(fail)
   playing=started=true
   $("play").textContent="Pause"
   $("start").hidden=true
@@ -125,6 +146,15 @@ function point(e) {
   return {x,y,d,angle,key:Math.floor(angle*12/tau+12.5)%12}
 }
 function hit(a,soft) { wake();send({gesture:[2,Math.sin(a),-Math.cos(a),soft?1.35:3.9,0]}) }
+$("sound").onclick=()=>{
+  wake()
+  tell("Listen for three notes. Check media volume and Bluetooth.")
+  send({action:"check"})
+}
+// Touch browsers may grant user activation only on release.
+window.addEventListener("touchend",()=>{
+  if(context && playing && context.state!=="running")context.resume().catch(fail)
+},{passive:true})
 const pointers=new Map()
 wheel.onpointerdown=e=>{
   const p=point(e)
@@ -147,7 +177,7 @@ wheel.onpointerup=e=>{
   pointers.delete(e.pointerId);state.aim=null;state.hover=-1;redraw()
   if(!a||a.d>=1)return
   const dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy),s=Math.min(6.2,d*4.2)/Math.max(.001,d)
-  if (!started) wake()
+  wake()
   send({gesture:[1,a.x,a.y,d<.04?(a.x>0?-2.7:2.7):dx*s,d<.04?-1.9:dy*s]})
 }
 wheel.onpointercancel=e=>{pointers.delete(e.pointerId);state.aim=null;redraw()}
@@ -183,7 +213,7 @@ $("record").onclick=async()=>{
     recorder.onstop=()=>{
       video.getVideoTracks()[0].stop()
       if(chunks.length)download(new Blob(chunks,{type:mime}),mime.includes("mp4")?"mp4":"webm")
-      $("record").textContent="● Record clip";$("record").classList.remove("on")
+      $("record").textContent="● Record";$("record").classList.remove("on")
       $("hint").textContent=hint
     }
     recorder.start()
