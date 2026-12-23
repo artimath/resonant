@@ -1,0 +1,6 @@
+Package {
+    name: "resonant"
+    src: "src"
+    ffi: Ffi { symbols: ["rs_*"] }
+    deps: [Dep { name: "audio", source: .Blood, caps: [.Fs] }]
+}

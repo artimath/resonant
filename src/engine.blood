@@ -1,0 +1,173 @@
+namespace resonant
+
+// One clock. A 200-frame quantum advances the chamber by 1/240 second.
+priv const TAU: f64 = 6.283185307179586
+priv const DT: f64 = 1.0 / 240.0
+priv const BALLS: u64 = 12
+priv const NOTES: [f32; 12] = [146.832, 220.0, 293.665, 349.228, 440.0, 523.251,
+                              587.33, 698.456, 880.0, 392.0, 261.626, 195.998]
+
+@derive(Copy)
+priv struct Marble {
+    x: f64 = 0.0, y: f64 = 0.0, vx: f64 = 0.0, vy: f64 = 0.0,
+    life: f64 = 0.0, serial: u64 = 0,
+}
+
+@derive(Copy)
+priv struct Chamber {
+    balls: [Marble; 12] = [Marble {}; 12],
+    glows: [f64; 12] = [0.0; 12],
+    voices: [audio.ModalVoice; 16],
+    next: u64 = 0, hits: u64 = 0, frame: u64 = 0,
+    last: u64 = 0, force: f64 = 0.0, pan: f64 = 0.0,
+}
+
+priv fn chamber() -> Chamber {
+    Chamber { voices: [audio.ModalVoice.new(); 16] }
+}
+
+priv fn launch(mut c: Chamber, x: f64, y: f64, vx: f64, vy: f64) {
+    let k = c.next % BALLS
+    c.next += 1
+    c.balls[k] = Marble { x, y, vx, vy, life: 22.0, serial: c.next }
+}
+
+// Angle zero is the top of the wheel. The host draws the same clockwise order.
+priv fn sector(x: f64, y: f64) -> u64 {
+    ((std.f64.atan2(x, -y) / TAU * 12.0 + 12.5).floor().to_u64()) % 12
+}
+
+priv fn strike(mut c: Chamber, index: u64, speed: f64, x: f64, medium: u64, fixed: bool) {
+    c.hits += 1
+    c.last = index
+    c.force = std.num.clamp(speed / 4.6, 0.0, 1.0)
+    c.pan = x
+    c.glows[index] = 0.4 + c.force * 0.6
+    let slot = audio.pick_modal_voice(c.voices)
+    let mat: audio.ModalMaterial = match medium {
+        0 => .Wood
+        1 => .Glass
+        2 => .Metal
+        _ => .Bell
+    }
+    // A replays the same centered strike, keeping the material and room.
+    let v: f32 = if fixed { 0.47 } else { c.force.to_f32() }
+    let gain: f32 = if medium == 3 { 0.84 } else { 1.0 }
+    let hz = NOTES[if fixed { 3 } else { index }] * (if medium == 3 { 0.5 } else { 1.0 })
+    let pan = if fixed { 0.0 } else { x.to_f32() * 0.91 }
+    let seed = if fixed { 47 } else { c.hits * 137 + 11 }
+    c.voices[slot].trigger(mat, hz, v * gain, pan,
+        0.5 - v * 0.44, 0.18 + v * 0.82, seed)
+}
+
+priv fn advance(mut c: Chamber, gravity: f64, bounce: f64, medium: u64, fixed: bool) {
+    for j in 0..BALLS { c.glows[j] *= 0.974 }
+    for j in 0..BALLS {
+        let b = c.balls[j]
+        if b.life <= 0.0 { continue }
+        b.life -= DT
+        b.vy += gravity * DT
+        b.x += b.vx * DT
+        b.y += b.vy * DT
+        let r2 = b.x * b.x + b.y * b.y
+        if r2 >= 1.0 {
+            let dist = r2.sqrt()
+            let nx = b.x / dist
+            let ny = b.y / dist
+            let vn = nx * b.vx + ny * b.vy
+            b.x = nx * (2.0 - dist)
+            b.y = ny * (2.0 - dist)
+            if vn > 0.0 {
+                if vn > 0.24 { strike(mut c, sector(nx, ny), vn, nx, medium, fixed) }
+                b.vx -= (1.0 + bounce) * vn * nx
+                b.vy -= (1.0 + bounce) * vn * ny
+                if vn < 0.24 && b.vx * b.vx + b.vy * b.vy < 0.16 { b.life = 0.0 }
+            }
+        }
+        c.balls[j] = b
+    }
+}
+
+@export("rs_size")
+pub fn rs_size() -> u64 { std.mem.size_of<Chamber>() }
+
+@export("rs_init")
+pub fn rs_init(address: u64) {
+    provide { std.Unsafe } {
+        std.ffi.MutPtr<Chamber>.from_raw(address).write(chamber())
+    }
+}
+
+// The demo is a performance of the same gestures available to the player.
+// Each tuple is time, release point and velocity in chamber radii per second.
+priv fn score(mut c: Chamber) {
+    match c.frame {
+        0 => launch(mut c, -0.58, 0.37, 2.65, -2.74)
+        112 => launch(mut c, 0.14, -0.67, 1.4, 1.55)
+        328 => launch(mut c, 0.68, -0.3, -3.48, -1.36)
+        582 => launch(mut c, -0.6, -0.4, 1.55, 0.34)
+        867 => launch(mut c, 0.03, 0.4, -2.81, -3.9)
+        1100 => launch(mut c, 0.2, 0.65, -1.26, -4.23)
+        1270 => launch(mut c, -0.15, 0.71, 2.7, -3.9)
+        1667 => launch(mut c, -0.07, -0.8, -1.2, 0.2)
+        1935 => launch(mut c, -0.69, 0.14, 3.98, -2.04)
+        _ => {}
+    }
+}
+
+priv fn soft(x: f32) -> f32 { x / (1.0 + x.abs()) }
+
+// Cross-fed reflections have unequal paths. The delay memory belongs to the
+// host, keeping the value copied across the ABI small and allocation-free.
+priv fn render(mut c: Chamber, mut room: [f32], mut pcm: [f32], wet: f32) {
+    for i in 0..200u64 {
+        let l: f32 = 0.0
+        let r: f32 = 0.0
+        for j in 0..16u64 {
+            let (a,b) = c.voices[j].step(false)
+            l += a
+            r += b
+        }
+        let n = c.frame * 200 + i
+        let a = n % 4327
+        let b = 4327 + n % 5801
+        let p = room[a]
+        let q = room[b]
+        room[a] = l + 0.42 * (p + q)
+        room[b] = r + 0.42 * (p - q)
+        pcm[2*i] = 0.87 * soft(0.54 * (l + q * wet))
+        pcm[2*i+1] = 0.87 * soft(0.54 * (r + p * wet))
+    }
+    c.frame += 1
+}
+
+// address is the host's exclusively owned, 64-byte-aligned rs_size() buffer,
+// initialized once by rs_init. No handles survive the lifetime of the host.
+@export("rs_block")
+pub fn rs_block(address: u64, controls: [f64], mut room: [f32], mut pcm: [f32], mut view: [f64]) -> i32 {
+    if controls.len() < 11 || room.len() < 10128 || pcm.len() < 400 || view.len() < 64 { return -1 }
+    let c = provide { std.Unsafe } { std.ffi.MutPtr<Chamber>.from_raw(address).read() }
+    let medium = controls[0].to_u64()
+    let fixed = controls[1] > 0.0
+    if controls[5] > 0.0 { score(mut c) }
+    if controls[6] == 1.0 { launch(mut c, controls[7], controls[8], controls[9], controls[10]) }
+    if controls[6] == 2.0 {
+        let k = sector(controls[7], controls[8])
+        strike(mut c, k, controls[9], controls[7], medium, fixed)
+    }
+    advance(mut c, controls[2], controls[3], medium, fixed)
+    render(mut c, mut room, mut pcm, controls[4].to_f32())
+    for j in 0..BALLS {
+        let b = c.balls[j]
+        view[4*j] = b.x
+        view[4*j+1] = b.y
+        view[4*j+2] = if b.life > 0.0 { b.serial.to_f64() } else { 0.0 }
+        view[4*j+3] = c.glows[j]
+    }
+    view[48] = c.hits.to_f64()
+    view[49] = c.last.to_f64()
+    view[50] = c.force
+    view[51] = c.pan
+    provide { std.Unsafe } { std.ffi.MutPtr<Chamber>.from_raw(address).write(c) }
+    0
+}

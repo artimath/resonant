@@ -1,0 +1,51 @@
+namespace resonant
+
+test "a miss stays quiet, a head-on hit loses the specified speed" {
+    let c = chamber()
+    launch(mut c, 0.97, 0.0, 2.0, 0.0)
+    advance(mut c, 0.0, 0.75, 0, false)
+    assert c.hits == 0
+    for _ in 0..3 { advance(mut c, 0.0, 0.75, 0, false) }
+    assert c.hits == 1 && c.last == 3
+    assert c.balls[0].vx == -1.5 && c.balls[0].x < 1.0
+    assert sector(0.0, -1.0) == 0 && sector(-1.0, 0.0) == 9
+}
+
+test "same film across every material and fixed sound" {
+    let a = chamber()
+    let b = chamber()
+    for i in 0..2880u64 {
+        a.frame = i
+        b.frame = i
+        score(mut a)
+        score(mut b)
+        advance(mut a, 2.4, 0.87, i % 4, false)
+        advance(mut b, 2.4, 0.87, 1, true)
+        assert a.hits == b.hits && a.last == b.last && a.force == b.force
+        for k in 0..BALLS {
+            let m = a.balls[k]
+            assert m.x == b.balls[k].x && m.y == b.balls[k].y
+            assert m.x * m.x + m.y * m.y <= 1.000001
+        }
+    }
+    assert a.hits > 22
+}
+
+priv fn energy(medium: u64, fixed: bool, speed: f64, side: f64, start: u64) -> f64 {
+    let c = chamber()
+    strike(mut c, 3, speed, side, medium, fixed)
+    let sum: f64 = 0.0
+    for i in 0..24000u64 {
+        let (l,_) = c.voices[0].step(false)
+        if i >= start { sum += (l*l).to_f64() }
+    }
+    sum
+}
+
+test "fixed control ignores force and side, physical left signal follows both" {
+    assert energy(3,true,1.0,-0.97,0) == energy(3,true,4.0,0.97,0)
+    let strong = energy(1,false,4.0,-0.97,0)
+    assert strong > 3.0 * energy(1,false,1.0,-0.97,0)
+    assert strong > 3.0 * energy(1,false,4.0,0.97,0)
+    assert energy(3,false,4.0,0.0,12000) > 100.0 * energy(0,false,4.0,0.0,12000)
+}
