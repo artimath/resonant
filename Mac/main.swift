@@ -25,6 +25,19 @@ if args.count == 3 && args[1] == "--render" {
         precondition(audio.allSatisfy(\.isFinite) && peak > 0.05 && peak < 0.9)
         print(title, box.hits, "contacts, peak", peak)
         try saveWave(audio, to: dir.appendingPathComponent(title + ".wav"))
+        if mode == 0 {
+            for i in 2880..<7296 {
+                box.tick()
+                if i >= 7190 {
+                    let tape = box.samples()
+                    let levels = box.scope
+                    for j in 0..<144 {
+                        let k = tape.count-(144-j)*128
+                        precondition(levels[j] == tape[k..<(k+128)].map(abs).max()!)
+                    }
+                }
+            }
+        }
     }
     exit(0)
 }

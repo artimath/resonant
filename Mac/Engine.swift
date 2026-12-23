@@ -27,7 +27,9 @@ final class Instrument {
             guard (144-i)*128 <= count else { return 0 }
             let pos = (cursor + tape.count - 144 * 128 + i * 128) % tape.count
             var value: Float = 0
-            for j in pos..<(pos+128) { value = max(value, abs(tape[j])) }
+            // The 400-sample render quantum and the 128-sample meter bucket
+            // realign only every eighth tick. The last bucket can straddle zero.
+            for j in pos..<(pos+128) { value = max(value, abs(tape[j % tape.count])) }
             return value
         }
     }
